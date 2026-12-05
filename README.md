@@ -14,7 +14,7 @@ UI. No accounts, no uploads, no telemetry, no Electron or Python runtime.
 - Saves full-resolution transparent PNGs
 - Runs entirely offline, including the bundled model
 - Native GTK3 UI that uses Wayland automatically
-- Matches the KDE Plasma/Qt color scheme, accent color, title bar, and font
+- Native KWin window decorations plus KDE Plasma color-scheme and font integration
 - One small C++ binary; no daemon, web view, or service
 
 ## Requirements
@@ -87,13 +87,17 @@ GDK_BACKEND=wayland ./build/bgcut
 
 GTK3 is also used on X11, so the same binary works in both sessions.
 
-## Desktop theme integration
+## Window decorations and desktop theme
 
-BgCut reads the active **KDE Plasma/Qt color scheme** from
-`~/.config/kdeglobals` and applies its window, view, title-bar,
-selection, accent, tooltip, and inactive colors, plus the desktop font. The
-title bar and accent-colored Save button follow your Plasma theme rather than
-a hard-coded palette.
+BgCut uses **server-side window decorations**. On Wayland it requests the
+server-side decoration mode, so **KWin draws the title bar, buttons, borders
+and spacing** using whichever window decoration theme is currently selected
+(e.g. Breeze). There is no custom title bar and no frameless window hint.
+
+BgCut also reads the active **KDE Plasma/Qt color scheme** from
+`~/.config/kdeglobals` and applies its window, view, selection, accent, tooltip
+and inactive colors to the toolbar, image workspace and status bar, plus the
+desktop font. Colors are derived from the current scheme rather than hard-coded.
 
 - Falls back to the normal GTK theme when no KDE configuration is present.
 - `BGCUT_THEME=none` disables the Qt/KDE palette integration.

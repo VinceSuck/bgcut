@@ -44,8 +44,6 @@ struct ImageResult {
 struct AppState {
     GtkApplication *application = nullptr;
     GtkWidget *window = nullptr;
-    GtkWidget *titlebar = nullptr;
-    GtkWidget *maximize_button = nullptr;
     GtkWidget *stack = nullptr;
     GtkWidget *drawing = nullptr;
     GtkWidget *spinner = nullptr;
@@ -126,6 +124,18 @@ void set_busy(bool busy)
         g_simple_action_set_enabled(app.save_action, !busy && app.cutout != nullptr);
     if (app.compare_button)
         gtk_widget_set_sensitive(app.compare_button, !busy && app.cutout != nullptr);
+}
+
+bool compare_active()
+{
+    return app.compare_button &&
+           gtk_toggle_tool_button_get_active(GTK_TOGGLE_TOOL_BUTTON(app.compare_button));
+}
+
+void set_compare_active(bool active)
+{
+    if (app.compare_button)
+        gtk_toggle_tool_button_set_active(GTK_TOGGLE_TOOL_BUTTON(app.compare_button), active);
 }
 
 void show_error(const char *primary, const std::string &secondary)
@@ -475,7 +485,7 @@ void open_path(const std::string &path)
             app.original = original;
             app.cutout = cutout;
 
-            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app.compare_button), FALSE);
+            set_compare_active(false);
             gtk_stack_set_visible_child_name(GTK_STACK(app.stack), "preview");
             gtk_widget_queue_draw(app.drawing);
             set_busy(false);
@@ -513,7 +523,7 @@ gboolean on_draw(GtkWidget *widget, cairo_t *cr, gpointer)
     gtk_widget_get_allocation(widget, &allocation);
 
     GdkPixbuf *pixbuf = app.cutout;
-    if (app.compare_button && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app.compare_button)))
+    if (compare_active())
         pixbuf = app.original;
     if (!pixbuf)
         return FALSE;
@@ -552,7 +562,7 @@ gboolean on_draw(GtkWidget *widget, cairo_t *cr, gpointer)
     return TRUE;
 }
 
-void on_compare_toggled(GtkToggleButton *, gpointer)
+void on_compare_toggled(GtkWidget *, gpointer)
 {
     if (app.drawing)
         gtk_widget_queue_draw(app.drawing);
@@ -595,12 +605,12 @@ void show_about()
                           nullptr);
 }
 
-void on_open_clicked(GtkButton *, gpointer)
+void on_open_clicked(GtkWidget *, gpointer)
 {
     choose_image();
 }
 
-void on_save_clicked(GtkButton *, gpointer)
+void on_save_clicked(GtkWidget *, gpointer)
 {
     save_cutout();
 }
@@ -630,187 +640,76 @@ void on_window_destroy(GtkWidget *, gpointer)
     }
 }
 
-void update_maximize_icon()
+GtkToolItem *make_tool_button(const char *icon, const char *label,
+                               const char *tooltip, GCallback callback)
 {
-    if (!app.maximize_button || !app.window)
-        return;
-    const bool maximized = gtk_window_is_maximized(GTK_WINDOW(app.window));
-    gtk_button_set_image(GTK_BUTTON(app.maximize_button),
-                         gtk_image_new_from_icon_name(maximized ? "window-restore"
-                                                                : "window-maximize",
-                                                      GTK_ICON_SIZE_MENU));
-    gtk_widget_set_tooltip_text(app.maximize_button,
-                                maximized ? "Restore" : "Maximize");
+    GtkToolItem *item = gtk_tool_button_new(
+        gtk_image_new_from_icon_name(icon, GTK_ICON_SIZE_LARGE_TOOLBAR), label);
+    gtk_tool_item_set_tooltip_text(item, tooltip);
+    gtk_tool_item_set_is_important(item, TRUE);
+    GtkWidget *button = gtk_bin_get_child(GTK_BIN(item));
+    if (button)
+        gtk_widget_set_focus_on_click(button, FALSE);
+    g_signal_connect(item, "clicked", callback, nullptr);
+    return item;
 }
 
-void toggle_maximize()
+GtkWidget *build_toolbar()
 {
-    if (!app.window)
-        return;
-    if (gtk_window_is_maximized(GTK_WINDOW(app.window)))
-        gtk_window_unmaximize(GTK_WINDOW(app.window));
-    else
-        gtk_window_maximize(GTK_WINDOW(app.window));
-}
+    GtkWidget *toolbar = gtk_toolbar_new();
+    gtk_style_context_add_class(gtk_widget_get_style_context(toolbar), "bgcut-toolbar");
+    gtk_toolbar_set_style(GTK_TOOLBAR(toolbar), GTK_TOOLBAR_BOTH_HORIZ);
+    gtk_toolbar_set_icon_size(GTK_TOOLBAR(toolbar), GTK_ICON_SIZE_LARGE_TOOLBAR);
 
-void on_minimize_clicked(GtkButton *, gpointer)
-{
-    if (app.window)
-        gtk_window_iconify(GTK_WINDOW(app.window));
-}
+    gtk_toolbar_insert(GTK_TOOLBAR(toolbar),
+                       make_tool_button("document-open-symbolic", "Open",
+                                        "Open an image (Ctrl+O)",
+                                        G_CALLBACK(on_open_clicked)),
+                       -1);
 
-void on_maximize_clicked(GtkButton *, gpointer)
-{
-    toggle_maximize();
-}
+    GtkToolItem *spacer = gtk_separator_tool_item_new();
+    gtk_separator_tool_item_set_draw(GTK_SEPARATOR_TOOL_ITEM(spacer), FALSE);
+    gtk_tool_item_set_expand(spacer, TRUE);
+    gtk_toolbar_insert(GTK_TOOLBAR(toolbar), spacer, -1);
 
-void on_close_clicked(GtkButton *, gpointer)
-{
-    if (app.window)
-        gtk_window_close(GTK_WINDOW(app.window));
-}
-
-gboolean on_titlebar_press(GtkWidget *, GdkEventButton *event, gpointer)
-{
-    if (event->button != GDK_BUTTON_PRIMARY)
-        return FALSE;
-
-    if (event->type == GDK_2BUTTON_PRESS) {
-        toggle_maximize();
-        return TRUE;
-    }
-    if (event->type == GDK_BUTTON_PRESS) {
-        GtkWidget *event_widget = gtk_get_event_widget(reinterpret_cast<GdkEvent *>(event));
-        if (event_widget && GTK_IS_BUTTON(event_widget))
-            return FALSE;
-        GdkWindow *window = gtk_widget_get_window(app.window);
-        if (window) {
-            gtk_window_begin_move_drag(GTK_WINDOW(app.window), event->button,
-                                       static_cast<gint>(event->x_root),
-                                       static_cast<gint>(event->y_root), event->time);
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-gboolean on_window_state_event(GtkWidget *, GdkEventWindowState *event, gpointer)
-{
-    if (event->changed_mask & GDK_WINDOW_STATE_MAXIMIZED)
-        update_maximize_icon();
-    return FALSE;
-}
-
-GtkWidget *make_title_button(const char *icon, const char *style_class, GCallback callback)
-{
-    GtkWidget *button = gtk_button_new_from_icon_name(icon, GTK_ICON_SIZE_MENU);
-    gtk_widget_set_size_request(button, 24, 24);
-    gtk_widget_set_focus_on_click(button, FALSE);
-    GtkStyleContext *style = gtk_widget_get_style_context(button);
-    gtk_style_context_add_class(style, "titlebutton");
-    gtk_style_context_add_class(style, style_class);
-    g_signal_connect(button, "clicked", callback, nullptr);
-    return button;
-}
-
-GtkWidget *build_titlebar()
-{
-    GtkWidget *titlebar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_set_size_request(titlebar, -1, 30);
-    gtk_style_context_add_class(gtk_widget_get_style_context(titlebar), "bgcut-titlebar");
-    gtk_widget_add_events(titlebar, GDK_BUTTON_PRESS_MASK);
-    g_signal_connect(titlebar, "button-press-event", G_CALLBACK(on_titlebar_press), nullptr);
-
-    GtkWidget *center = gtk_overlay_new();
-    gtk_widget_set_hexpand(center, TRUE);
-    gtk_widget_set_vexpand(center, TRUE);
-    gtk_container_add(GTK_CONTAINER(titlebar), center);
-
-    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_hexpand(bar, TRUE);
-    gtk_widget_set_vexpand(bar, TRUE);
-    gtk_widget_add_events(bar, GDK_BUTTON_PRESS_MASK);
-    g_signal_connect(bar, "button-press-event", G_CALLBACK(on_titlebar_press), nullptr);
-    gtk_container_add(GTK_CONTAINER(center), bar);
-
-    GtkWidget *left = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    GtkIconTheme *icon_theme = gtk_icon_theme_get_default();
-    const char *app_icon = gtk_icon_theme_has_icon(icon_theme, kAppId) ? kAppId
-                                                                       : "image-x-generic-symbolic";
-    GtkWidget *icon = gtk_image_new_from_icon_name(app_icon, GTK_ICON_SIZE_MENU);
-    gtk_image_set_pixel_size(GTK_IMAGE(icon), 16);
-    gtk_box_pack_start(GTK_BOX(left), icon, FALSE, FALSE, 0);
-
-    GtkWidget *open_button = gtk_button_new_with_label("Open");
-    gtk_widget_set_tooltip_text(open_button, "Open an image (Ctrl+O)");
-    gtk_widget_set_focus_on_click(open_button, FALSE);
-    g_signal_connect(open_button, "clicked", G_CALLBACK(on_open_clicked), nullptr);
-    gtk_box_pack_start(GTK_BOX(left), open_button, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(bar), left, FALSE, FALSE, 0);
-
-    GtkWidget *right = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-
-    GtkWidget *menu_button = gtk_menu_button_new();
-    gtk_widget_set_focus_on_click(menu_button, FALSE);
-    gtk_button_set_image(GTK_BUTTON(menu_button),
-                         gtk_image_new_from_icon_name("open-menu-symbolic", GTK_ICON_SIZE_MENU));
-    GtkWidget *popover = gtk_popover_new(nullptr);
-    GtkWidget *menu_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    gtk_container_set_border_width(GTK_CONTAINER(menu_box), 6);
-
-    GtkWidget *about = gtk_model_button_new();
-    g_object_set(about, "text", "About BgCut", nullptr);
-    g_signal_connect(about, "clicked", G_CALLBACK(on_about_clicked), nullptr);
-    gtk_box_pack_start(GTK_BOX(menu_box), about, FALSE, FALSE, 0);
-
-    GtkWidget *quit = gtk_model_button_new();
-    g_object_set(quit, "text", "Quit", nullptr);
-    g_signal_connect(quit, "clicked", G_CALLBACK(on_quit_clicked), nullptr);
-    gtk_box_pack_start(GTK_BOX(menu_box), quit, FALSE, FALSE, 0);
-
-    gtk_container_add(GTK_CONTAINER(popover), menu_box);
-    gtk_widget_show_all(menu_box);
-    gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu_button), popover);
-
-    app.save_button = gtk_button_new_with_label("Save");
-    gtk_widget_set_tooltip_text(app.save_button, "Save a transparent PNG (Ctrl+S)");
-    gtk_style_context_add_class(gtk_widget_get_style_context(app.save_button), "suggested-action");
+    app.save_button = GTK_WIDGET(
+        make_tool_button("document-save-symbolic", "Save",
+                         "Save a transparent PNG (Ctrl+S)",
+                         G_CALLBACK(on_save_clicked)));
     gtk_widget_set_sensitive(app.save_button, FALSE);
-    gtk_widget_set_focus_on_click(app.save_button, FALSE);
-    g_signal_connect(app.save_button, "clicked", G_CALLBACK(on_save_clicked), nullptr);
-    gtk_box_pack_start(GTK_BOX(right), app.save_button, FALSE, FALSE, 0);
+    gtk_toolbar_insert(GTK_TOOLBAR(toolbar), GTK_TOOL_ITEM(app.save_button), -1);
 
-    app.compare_button = gtk_toggle_button_new_with_label("Original");
-    gtk_widget_set_tooltip_text(app.compare_button, "Compare with the original (Space)");
-    gtk_widget_set_sensitive(app.compare_button, FALSE);
-    gtk_widget_set_focus_on_click(app.compare_button, FALSE);
-    g_signal_connect(app.compare_button, "toggled", G_CALLBACK(on_compare_toggled), nullptr);
-    gtk_box_pack_start(GTK_BOX(right), app.compare_button, FALSE, FALSE, 0);
+    GtkToolItem *compare = gtk_toggle_tool_button_new();
+    gtk_tool_button_set_icon_widget(
+        GTK_TOOL_BUTTON(compare),
+        gtk_image_new_from_icon_name("view-refresh-symbolic", GTK_ICON_SIZE_LARGE_TOOLBAR));
+    gtk_tool_button_set_label(GTK_TOOL_BUTTON(compare), "Original");
+    gtk_tool_item_set_tooltip_text(compare, "Compare with the original (Space)");
+    gtk_tool_item_set_is_important(compare, TRUE);
+    gtk_widget_set_sensitive(GTK_WIDGET(compare), FALSE);
+    g_signal_connect(compare, "toggled", G_CALLBACK(on_compare_toggled), nullptr);
+    app.compare_button = GTK_WIDGET(compare);
+    gtk_toolbar_insert(GTK_TOOLBAR(toolbar), compare, -1);
 
-    gtk_box_pack_start(GTK_BOX(right), menu_button, FALSE, FALSE, 0);
+    GtkToolItem *menu_item = gtk_menu_tool_button_new(
+        gtk_image_new_from_icon_name("open-menu-symbolic", GTK_ICON_SIZE_LARGE_TOOLBAR),
+        "Menu");
+    gtk_tool_item_set_tooltip_text(menu_item, "More actions");
+    gtk_tool_item_set_is_important(menu_item, TRUE);
 
-    app.maximize_button = make_title_button("window-maximize", "maximize",
-                                            G_CALLBACK(on_maximize_clicked));
-    gtk_box_pack_start(GTK_BOX(right),
-                       make_title_button("window-minimize", "minimize",
-                                         G_CALLBACK(on_minimize_clicked)),
-                       FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(right), app.maximize_button, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(right),
-                       make_title_button("window-close", "close",
-                                         G_CALLBACK(on_close_clicked)),
-                       FALSE, FALSE, 0);
+    GtkWidget *menu = gtk_menu_new();
+    GtkWidget *about = gtk_menu_item_new_with_label("About BgCut");
+    g_signal_connect(about, "activate", G_CALLBACK(on_about_clicked), nullptr);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), about);
+    GtkWidget *quit = gtk_menu_item_new_with_label("Quit");
+    g_signal_connect(quit, "activate", G_CALLBACK(on_quit_clicked), nullptr);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), quit);
+    gtk_widget_show_all(menu);
+    gtk_menu_tool_button_set_menu(GTK_MENU_TOOL_BUTTON(menu_item), menu);
+    gtk_toolbar_insert(GTK_TOOLBAR(toolbar), menu_item, -1);
 
-    gtk_box_pack_end(GTK_BOX(bar), right, FALSE, FALSE, 0);
-
-    GtkWidget *title = gtk_label_new("BgCut");
-    gtk_style_context_add_class(gtk_widget_get_style_context(title), "title");
-    gtk_widget_set_halign(title, GTK_ALIGN_CENTER);
-    gtk_widget_set_valign(title, GTK_ALIGN_CENTER);
-    gtk_widget_set_can_focus(title, FALSE);
-    gtk_overlay_add_overlay(GTK_OVERLAY(center), title);
-
-    return titlebar;
+    gtk_widget_show_all(toolbar);
+    return toolbar;
 }
 
 void on_drag_data_received(GtkWidget *, GdkDragContext *context, gint, gint,
@@ -849,8 +748,7 @@ void setup_actions()
     GSimpleAction *compare_action = g_simple_action_new("compare", nullptr);
     g_signal_connect(compare_action, "activate", G_CALLBACK(+[](GSimpleAction *, GVariant *, gpointer) {
         if (app.compare_button && gtk_widget_is_sensitive(app.compare_button))
-            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(app.compare_button),
-                                         !gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(app.compare_button)));
+            set_compare_active(!compare_active());
     }), nullptr);
     g_action_map_add_action(G_ACTION_MAP(app.window), G_ACTION(compare_action));
     g_object_unref(compare_action);
@@ -1041,25 +939,17 @@ std::string build_css(const ThemePalette *theme)
 {
     std::ostringstream css;
     css <<
-        ".bgcut-titlebar { min-height: 26px; padding: 0 6px; }\n"
-        ".bgcut-titlebar .title { font-weight: 600; margin: 0; }\n"
-        ".bgcut-titlebar button { min-height: 20px; padding: 0 5px; margin: 0; }\n"
-        ".bgcut-titlebar button.titlebutton { min-height: 20px; min-width: 20px; padding: 0; border-radius: 4px; }\n"
+        ".bgcut-toolbar { padding: 4px 6px; }\n"
         ".busy-bubble { background: rgba(0, 0, 0, 0.66); border-radius: 999px; padding: 16px; }";
 
     if (!theme || !theme->valid) {
         css <<
-            ".bgcut-titlebar { background-color: @theme_bg_color; color: @theme_fg_color; "
-                "border-bottom: 1px solid alpha(currentColor, 0.12); }\n"
-            ".bgcut-titlebar .title { color: @theme_fg_color; }\n"
-            ".bgcut-titlebar button { background: transparent; border: none; color: @theme_fg_color; }\n"
-            ".bgcut-titlebar button:hover { background-color: alpha(currentColor, 0.10); }\n"
+            ".bgcut-toolbar { border-bottom: 1px solid alpha(currentColor, 0.12); }\n"
             ".preview-surface { background: @theme_base_color; }"
             ".status-bar { border-top: 1px solid alpha(currentColor, 0.10); }";
         return css.str();
     }
 
-    const GdkRGBA header_hover = blend(theme->header_bg, rgba(1, 1, 1), 0.10);
     const GdkRGBA accent_hover = blend(theme->accent, rgba(1, 1, 1), 0.10);
     const std::string border = css_rgba(theme->window_fg, 0.14);
 
@@ -1078,19 +968,8 @@ std::string build_css(const ThemePalette *theme)
     css <<
         "window, .background { background-color: " << css_color(theme->window_bg)
             << "; color: " << css_color(theme->window_fg) << "; }\n"
-        ".bgcut-titlebar { background-color: " << css_color(theme->header_bg)
-            << "; color: " << css_color(theme->header_fg)
+        ".bgcut-toolbar { background-color: " << css_color(theme->window_bg)
             << "; border-bottom: 1px solid " << border << "; }\n"
-        "window:backdrop .bgcut-titlebar { background-color: " << css_color(theme->header_inactive_bg)
-            << "; color: " << css_color(theme->header_inactive_fg) << "; }\n"
-        ".bgcut-titlebar .title { color: " << css_color(theme->header_fg) << "; }\n"
-        "window:backdrop .bgcut-titlebar .title { color: " << css_color(theme->header_inactive_fg) << "; }\n"
-        ".bgcut-titlebar button { background: transparent; border: 1px solid transparent; color: "
-            << css_color(theme->header_fg) << "; }\n"
-        ".bgcut-titlebar button:hover { background-color: " << css_color(header_hover)
-            << "; border-color: " << border << "; }\n"
-        ".bgcut-titlebar button.close:hover { background-color: #e81123; border-color: #e81123; color: #ffffff; }\n"
-        "window:backdrop .bgcut-titlebar button { color: " << css_color(theme->header_inactive_fg) << "; }\n"
         "button.suggested-action { background-image: none; background-color: " << css_color(theme->accent)
             << "; color: " << css_color(theme->selection_fg)
             << "; border-color: " << css_color(theme->accent) << "; }\n"
@@ -1129,14 +1008,14 @@ void build_window()
     gtk_window_set_title(GTK_WINDOW(app.window), "BgCut");
     gtk_window_set_default_size(GTK_WINDOW(app.window), 860, 620);
     gtk_window_set_icon_name(GTK_WINDOW(app.window), kAppId);
-    app.titlebar = build_titlebar();
-    gtk_window_set_titlebar(GTK_WINDOW(app.window), app.titlebar);
-    g_signal_connect(app.window, "window-state-event", G_CALLBACK(on_window_state_event), nullptr);
+    gtk_window_set_decorated(GTK_WINDOW(app.window), TRUE);
 
     install_css();
 
     GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(app.window), content);
+
+    gtk_box_pack_start(GTK_BOX(content), build_toolbar(), FALSE, FALSE, 0);
 
     GtkWidget *overlay = gtk_overlay_new();
     gtk_box_pack_start(GTK_BOX(content), overlay, TRUE, TRUE, 0);
@@ -1229,6 +1108,14 @@ void on_open(GtkApplication *application, GFile **files, gint count, const gchar
 
 int main(int argc, char **argv)
 {
+    // On KDE Plasma/Wayland this makes GTK request server-side decorations
+    // through xdg-decoration, so KWin draws the active native title bar and
+    // borders instead of GTK drawing its own client-side decoration.
+    g_setenv("GTK_CSD", "0", TRUE);
+    // Use the desktop-entry id as the Wayland app_id so KWin can associate the
+    // window with org.bgcut.BgCut.desktop, its icon and its window rules.
+    g_set_prgname(kAppId);
+
     GtkApplication *application = gtk_application_new(kAppId, G_APPLICATION_HANDLES_OPEN);
     g_signal_connect(application, "activate", G_CALLBACK(on_activate), nullptr);
     g_signal_connect(application, "open", G_CALLBACK(on_open), nullptr);
