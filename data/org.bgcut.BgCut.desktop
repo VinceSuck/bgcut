@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=BgCut
+GenericName=Background Remover
+Comment=Remove image backgrounds locally
+Exec=bgcut %f
+Icon=org.bgcut.BgCut
+Terminal=false
+Categories=Graphics;Photography;
+MimeType=image/png;image/jpeg;image/webp;image/bmp;image/tiff;
+Keywords=background;remove;transparent;cutout;photo;
+StartupNotify=true
+StartupWMClass=org.bgcut.BgCut

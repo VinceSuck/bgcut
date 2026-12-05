@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <clipPath id="tile">
+      <rect x="10" y="10" width="108" height="108" rx="20"/>
+    </clipPath>
+    <linearGradient id="subject" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb86b"/>
+      <stop offset="1" stop-color="#ff7a59"/>
+    </linearGradient>
+    <pattern id="checker" width="28" height="28" patternUnits="userSpaceOnUse">
+      <rect width="28" height="28" fill="#f0f0f0"/>
+      <rect width="14" height="14" fill="#d8d8d8"/>
+      <rect x="14" y="14" width="14" height="14" fill="#d8d8d8"/>
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="128" height="128" rx="29" fill="#20262e"/>
+  <g clip-path="url(#tile)">
+    <rect x="10" y="10" width="108" height="108" fill="url(#checker)"/>
+    <path d="M64 29c11 0 20 9 20 20S75 69 64 69 44 60 44 49s9-20 20-20Z" fill="url(#subject)"/>
+    <path d="M27 118c1-25 17-40 37-40s36 15 37 40Z" fill="url(#subject)"/>
+  </g>
+  <rect x="10.5" y="10.5" width="107" height="107" rx="19.5" fill="none" stroke="#ffffff" stroke-opacity=".16"/>
+</svg>
